@@ -31,7 +31,7 @@ import { popularQuestions, recommendQuestions } from './question-recommendations
 import { createWorkControls, workFrameUrl } from './work-controls.js';
 import { hasModelPreview, screenshotOf } from './work-preview-media.js';
 import { watchViewerFrame } from './viewer-loading.js';
-import { isLargeScene, sceneBytes } from './scene-size.js';
+import { shouldWarnLargePreview } from './scene-size.js';
 import { routeParts } from './route-path.js';
 import { createDeferredMedia } from './deferred-media.js';
 import { cascade, flip, scene, settleIn, slideIn, zoomFrom } from './motion.js';
@@ -1493,7 +1493,7 @@ function createViewer(t) {
   const state = { panes: [], queries: [], active: 0, guide: store.get('guide') === '1' && wide() };
   const frameLoads = new Map();
   const loadGeneration = new WeakMap();
-  // A work that mounted once reloads directly; a large-work prompt keeps probing until confirmed.
+  // A work that mounted once reloads directly, including one confirmed through the large-work prompt.
   const directLoads = new Set();
   let blurTimer;
   const clearFrameLoads = () => { for (const stop of frameLoads.values()) stop(); frameLoads.clear(); };
@@ -1589,7 +1589,7 @@ function createViewer(t) {
     const body = $('.pane-body', pane);
     const previous = $('iframe', body);
     if (previous) controls.remove(previous);
-    // A pending HEAD must not mount into a pane that has since changed work or gone away.
+    // A pending load must not mount into a pane that has since changed work or gone away.
     const generation = (loadGeneration.get(pane) ?? 0) + 1;
     loadGeneration.set(pane, generation);
     const stale = () => loadGeneration.get(pane) !== generation || !pane.isConnected
@@ -1623,13 +1623,12 @@ function createViewer(t) {
         },
       }));
     };
-    const showLarge = (bytes) => {
+    const showLarge = () => {
       if (stale()) return;
       const slot = Number(pane.dataset.pane);
       body.innerHTML = `<div class="loader large-scene"${bg ? ` style="--cover:url('${esc(bg)}')"` : ''}>
         <b><span data-i18n-ignore>${esc(r.title)}</span></b>
         <span>文件较大，加载和操作可能卡顿。</span>
-        <span>文件大小：<span data-i18n-ignore>${esc(formatBytes(bytes))}</span></span>
         <div class="loader-actions">
           <button class="btn" type="button" data-load-large="${slot}">仍在本页加载</button>
           <button class="btn" type="button" data-open-large="${slot}">在新标签页打开</button>
@@ -1637,16 +1636,9 @@ function createViewer(t) {
       </div>`;
     };
     if (mountOnly || directLoads.has(r.id)) return mount();
-    // Known bytes avoid a request entirely; otherwise confirm the entry document before mounting.
-    const known = Number.isFinite(r.bytes) && r.bytes >= 0;
-    if (!known) {
-      body.innerHTML = `<div class="loader"${bg ? ` style="--cover:url('${esc(bg)}')"` : ''}><div class="spinner" aria-hidden="true"></div><b><span data-i18n-ignore>${esc(r.title)}</span></b><span>正在确认文件大小…</span></div>`;
-    }
-    sceneBytes(r.scene, r.bytes).then((bytes) => {
-      if (stale()) return;
-      if (isLargeScene(bytes)) showLarge(bytes);
-      else mount();
-    }, () => { if (!stale()) mount(); });
+    // The backend publishes a boolean for oversized entry HTML, so no size probe is needed here.
+    if (shouldWarnLargePreview(r)) showLarge();
+    else mount();
   }
 
   function renderGuide() {
@@ -2081,6 +2073,7 @@ function resultOf(pack, w) {
     captures: w.captures ?? pack?.captures ?? {},
     files: w.files,
     bytes: w.bytes,
+    large: w.large,
     arena: w.arena,
     aiScore: w.aiScore ?? pack?.aiScore ?? null,
   };

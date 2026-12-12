@@ -59,3 +59,12 @@
 
 - 若生产目录长期没有 `r.bytes`，可在后续获得授权时单独评估：由后端稳定提供入口字节数，或是否允许 Gallery 对 `/c/` 做 HEAD。两者都不在本轮范围。
 - 真实浏览器验收时重点看：大文件面板在 A/B 并排、关闭一栏、快速切换作品时的挂载位置，以及新标签页打开的是 `/v/` 场景而非查看页 hash。
+
+## 2026-12-13 更新 · 改为消费公开 `large` 标记
+
+- 后端目录现在公开布尔 `large`（入口 HTML ≥ 8 MiB），访客不再收到 `bytes`。删除对 `/c/` 的 HEAD 探测及 `contentProbeUrl` / `probeSceneBytes` / `sceneBytes`，不再用浏览器探测文件大小。
+- `site/scene-size.js` 保留 `LARGE_SCENE_BYTES` 与 `isLargeScene`，新增 `shouldWarnLargePreview(work) => work?.large === true`。
+- `site/app.js` 的 `load()` 只按该布尔判断：为真时不设 iframe `src`，显示「文件较大，加载和操作可能卡顿。」和两个按钮；为假或缺失时直接挂载。公开访客没有精确大小时不显示「文件大小」行。本页加载后仍走 `directLoads` 直接重载，新标签页仍打开 `/v/` 场景。
+- `site/i18n-gallery.js` 删除不再使用的「正在确认文件大小…」「文件大小：」文案，保留主提示。
+- `test/scene-size.test.mjs` 删除 HEAD/probe 用例，改为覆盖 8 MiB 阈值及 `large` 为 true / false / 缺失 / 非布尔时的判断。
+- 验证：`npm run check` 125 个文件 / 0 错误；`npm test` 169/169。未跑 `npm run build`、`CI=1 npm run check:intake`；无私有包读取，未做真实浏览器目检。未 commit、push 或部署。
